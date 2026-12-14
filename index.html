@@ -188,7 +188,7 @@ input{font:inherit}
 </div>
 <input type="text" name="_honey" id="cu-honey" tabindex="-1" autocomplete="off" aria-hidden="true" style="position: absolute; left: -9999px; width: 1px; height: 1px; opacity: 0">
 <button type="submit" id="cu-send" class="nb-btn" style="align-self: flex-start; min-height: 52px; padding: 0 30px; border: 0; border-radius: 14px; background: #F2C14E; color: #1A1203; font-weight: 700; font-size: 17px; cursor: pointer">Send message</button>
-<p id="form-error" hidden role="alert" style="margin: 0; font-size: 15px; color: #FFB4B4">Sorry, your message could not be sent right now. Please email us at <a href="mailto:support@nabhadikalabs.com" style="color: #FFE58A">support@nabhadikalabs.com</a>.</p>
+<p id="form-error" hidden role="alert" style="margin: 0; font-size: 15px; color: #FFB4B4">We couldn’t send your message online, so your email app is opening with it ready to send to <a href="mailto:support@nabhadikalabs.com" style="color: #FFE58A">support@nabhadikalabs.com</a>. Just press send there.</p>
 <p id="form-sent" hidden role="status" style="margin: 0; font-size: 15px; color: #BBF7D0">Thank you! Your message has been sent. Our team will reply to you by email.</p>
 </form>
 </div>
@@ -206,22 +206,36 @@ input{font:inherit}
 (function(){
   var f=document.getElementById('contact-form'); if(!f) return;
   var $=function(id){return document.getElementById(id)};
-  var ENDPOINT='https://formsubmit.co/ajax/support@nabhadikalabs.com';
+  var TO='support@nabhadikalabs.com';
+  // Web3Forms access key (free at web3forms.com, sent to support@nabhadikalabs.com). Empty = use the email-app fallback.
+  var WEB3FORMS_KEY='';
+  function mailtoUrl(d){
+    var b='Name: '+d.name+'\nEmail: '+d.email+'\nPhone: '+d.phone+'\nTopic: '+d.topic+'\n\n'+d.message;
+    return 'mailto:'+TO+'?subject='+encodeURIComponent(d.subject)+'&body='+encodeURIComponent(b);
+  }
+  function fallback(d){
+    $('form-error').hidden=false;
+    window.location.href=mailtoUrl(d);
+  }
   f.addEventListener('submit',function(e){
     e.preventDefault();
-    var n=$('cu-name').value.trim(), em=$('cu-email').value.trim(), ph=$('cu-phone').value.trim(), t=$('cu-topic').value, m=$('cu-msg').value.trim();
-    var ok=/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(em);
-    $('err-name').hidden=!!n; $('err-email').hidden=ok; $('err-msg').hidden=!!m;
+    var d={name:$('cu-name').value.trim(), email:$('cu-email').value.trim(), phone:$('cu-phone').value.trim()||'-', topic:$('cu-topic').value, message:$('cu-msg').value.trim()};
+    var ok=/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(d.email);
+    $('err-name').hidden=!!d.name; $('err-email').hidden=ok; $('err-msg').hidden=!!d.message;
     $('form-sent').hidden=true; $('form-error').hidden=true;
-    if(!n||!ok||!m) return;
+    if(!d.name||!ok||!d.message) return;
     if($('cu-honey').value) return;
+    d.subject='Website query: '+d.topic+' - '+d.name;
+    if(!WEB3FORMS_KEY){ fallback(d); return; }
     var btn=$('cu-send'); btn.disabled=true; btn.textContent='Sending…';
-    fetch(ENDPOINT,{method:'POST',headers:{'Content-Type':'application/json','Accept':'application/json'},
-      body:JSON.stringify({name:n,email:em,phone:ph||'-',topic:t,message:m,_subject:'Website query: '+t+' - '+n,_replyto:em,_template:'table'})})
-    .then(function(r){return r.json().then(function(d){if(!r.ok||String(d.success)==='false')throw new Error(d.message||'failed');});})
-    .then(function(){f.reset();$('form-sent').hidden=false;})
-    .catch(function(){$('form-error').hidden=false;})
-    .finally(function(){btn.disabled=false;btn.textContent='Send message';});
+    var ctrl=('AbortController' in window)?new AbortController():null;
+    var timer=setTimeout(function(){ if(ctrl) ctrl.abort(); },15000);
+    fetch('https://api.web3forms.com/submit',{method:'POST',signal:ctrl?ctrl.signal:undefined,headers:{'Content-Type':'application/json','Accept':'application/json'},
+      body:JSON.stringify({access_key:WEB3FORMS_KEY,subject:d.subject,from_name:'Nabhadika Labs website',replyto:d.email,name:d.name,email:d.email,phone:d.phone,topic:d.topic,message:d.message})})
+    .then(function(r){return r.json().then(function(j){ if(!r.ok||!j.success) throw new Error(j.message||'failed'); });})
+    .then(function(){ f.reset(); $('form-sent').hidden=false; })
+    .catch(function(){ fallback(d); })
+    .finally(function(){ clearTimeout(timer); btn.disabled=false; btn.textContent='Send message'; });
   });
 })();
 </script>
